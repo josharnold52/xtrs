@@ -31,6 +31,7 @@
 extern const char *emulator_printer_directory;
 extern const char *emulator_base_directory;
 extern const char *cassette_base_directory;
+extern const char *emulator_xdin_directory;
 
 #define CASSETTE_USER_DIRECTORY ("USER")
 

@@ -31,6 +31,7 @@
 #include "trs_disk.h"
 #include "trs_hard.h"
 #include "trs_uart.h"
+#include "trs_xdin.h"
 
 static int modesel = 0;     /* Model I */
 static int modeimage = 0x8; /* Model III/4/4p */
@@ -51,6 +52,9 @@ void z80_out(int port, int value) {
     switch (port) {
         case 0x20:
             trs_realtime_log_status((char) value);
+            break;
+        case 0x21:
+            trs_xdin_out((char)value);
             break;
     }
 
@@ -124,8 +128,8 @@ void z80_out(int port, int value) {
                 break;
             case 0xFF:
                 /* screen mode select is on D3 line */
-                modesel = (value >> 3) & 1;
-                trs_screen_expanded(modesel);
+                modesel = ((~value) >> 3) & 1;   // (JWA) - Invert for consistency with schematic
+                trs_screen_expanded(!modesel);   // (JWA) - Invert here is well because 32-char happens on a low modesel
                 /* do cassette emulation */
                 trs_cassette_motor((value >> 2) & 1);
                 trs_cassette_out(value & 0x3);
@@ -296,6 +300,17 @@ int z80_in(int port) {
      * a 2-digit year.  It's not clear what software will do with the
      * date in years beyond 1999.
      */
+    /** JOSH MODS **/
+    if ((port & 0xF0) == 0x20) {
+        switch (port) {
+            case 0x21:
+                value = trs_xdin_in();
+                goto done;
+            case 0x22:
+                value = trs_xdin_status();
+                goto done;
+        }
+    }
 
     if ((port >= 0x70 && port <= 0x7C)
         || (port >= 0xB0 && port <= 0xBC)
@@ -406,6 +421,9 @@ int z80_in(int port) {
                 value = trs_printer_read();
                 goto done;
             case 0xFF:
+                // JWA - Note that modesel is read back directly on input whereas it is inverted on output
+                //     - this is apparently how it actually worked - the sound code in REV 4 apshai relies
+                //     - on it
                 value = (modesel ? 0x7f : 0x3f) | trs_cassette_in();
                 goto done;
         }

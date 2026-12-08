@@ -99,5 +99,6 @@ _CSTE.CTL
 /target/
 /vbox-res/
 /dbox-conf/capture/
+/dbox-conf/save/
 .RData
 .Rhistory

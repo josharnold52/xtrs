@@ -74,6 +74,7 @@ int trs_model1_grafix80 = 0;
 const char *emulator_base_directory = 0;
 const char *cassette_base_directory = 0;
 const char *emulator_printer_directory =0;
+const char *emulator_xdin_directory = 0;
 
 /**
  * This gets initialized during screen init, and the
@@ -1035,6 +1036,17 @@ trs_parse_command_line(int argc, char **argv, int *debug) {
         sprintf((char *) emulator_printer_directory, "%s/PRINT", emulator_base_directory);
     }
     mkdir(emulator_printer_directory, S_IWUSR);  //S_IWUSR ==> not read only
+
+    emulator_xdin_directory = malloc(32 + strlen(emulator_base_directory));
+    if (!emulator_xdin_directory) {
+        joshlog("Unable to allocate xdin base directory\n");
+        emulator_xdin_directory = "./XDIN";
+    } else {
+        sprintf((char *) emulator_xdin_directory, "%s/XDIN", emulator_base_directory);
+    }
+    mkdir(emulator_xdin_directory, S_IWUSR);  //S_IWUSR ==> not read only
+
+
 
     trs_model = 1;
     trs_model1_lowercase = FALSE;

@@ -1,0 +1,82 @@
+; NOTE: Uses the new zmac from http://48k.ca/zmac.html
+
+    ORG 0FF00H
+
+BASBUFF EQU 4099H
+DRIVER_PTR EQU 4016H
+ROM_DRIVER EQU 03E3H
+
+T23READY EQU 402DH
+
+; Stack
+; 10 Return Adddres (004C)
+; 8  BC
+; 6  HL
+; 4  IX
+; 2  DE
+; 0  Return Address *03DD)
+
+
+driver:
+    PUSH IY
+    PUSH AF
+    LD IY, 0
+    ADD IY, SP
+    LD A, (IY+14) ; Was at 10 on entry and then we pushed 4 bytes
+    CP 4CH
+    JRNZ prep_chain
+    LD A, (IY+15)
+    OR A
+    JRNZ prep_chain
+    IN A, (21H)
+    OR A
+    JRZ prep_chain
+    POP IY
+    POP IY
+    RET
+prep_chain:
+    POP AF
+    POP IY
+chain:
+    JP 03E3H
+
+
+;olddriver:
+;    LD A, (BASBUFF)
+;    OR A
+;    jrnz  chain
+;    IN A, (21H)
+;    OR A
+;    RET NZ
+;chain:
+;    JP 03E3H
+
+install:
+    LD HL, (DRIVER_PTR)
+    LD A, H
+    CP A, 0FFH
+    jrnz not_high
+    LD HL, ROM_DRIVER
+not_high:
+    LD (chain+1), HL
+    LD HL, driver
+    LD (DRIVER_PTR), HL
+    RET
+
+bastape:
+    CALL install
+    ; How to re-enter basic on both Model1 and Model3
+    ; BC with 1A18H and jump to 19AEH
+    LD BC, 1A18H
+    JP 19AEH
+
+tdos23:
+    CALL install
+    JP T23READY
+
+
+    DB 1
+    DB 'D'
+    DB 1
+
+    END bastape

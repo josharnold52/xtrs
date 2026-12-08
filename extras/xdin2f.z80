@@ -1,0 +1,226 @@
+; NOTE: Uses the new zmac from http://48k.ca/zmac.html
+
+    PORT_DATA = 21H
+    PORT_STATUS = 22H
+
+
+    KBINBUF_MAX_LEN EQU 20H
+    INBUF_EXTRA EQU 4
+
+    ACCEPT_LINE EQU 0040H
+    ACCEPT_CHAR EQU 0049H
+    DISPLAY_CHAR EQU 0033H
+
+    CLOSE EQU 4428H
+    INIT EQU 4420H
+    WRITE EQU 4439H
+    PARSE EQU 441CH
+    ERRDSP EQU 4409
+    DOSREADY EQU 402DH
+
+    DCB_SIZE EQU 20H
+
+
+
+    ORG 7000H
+start:
+    ld sp, stackupr
+    ld hl, msg_version
+    call writestr
+    ld hl, msg_get_letter
+    call writestr
+    call readstr
+    jrc error_break
+    xor a
+    or b
+    jrz error_bad_letter
+
+    ld a, (kbinbuf)
+    ld (xdin_letter), a
+    cp a, 'A'
+    jrc error_bad_letter
+    cp a, ('Z' + 1)
+    jrnc error_bad_letter
+
+    ld hl, msg_get_filename
+    call writestr
+    call readstr
+    jrc error_break
+    xor a
+    or b
+    jrz error_bad_filename
+    ld e, b
+    ld d, 0
+    ld hl, kbinbuf
+    add hl, de
+    ld (hl), 0DH
+    ld hl, kbinbuf
+    ld de, dest_dcb
+    call parse
+    jrnz error_bad_filename
+    ld a, (dest_dcb)
+    cp a, '*'   ; parse excepts device names -e.g. *DI
+    jrz error_bad_filename
+    jr doit
+
+
+error_bad_filename:
+    ld hl, errmsg_bad_filenm
+    jr error
+error_bad_letter:
+    ld hl, errmsg_bad_letter
+    jr error
+error_break:
+    ld hl, errmsg_break
+    jr error
+; Message in HL (null term string)
+error:
+    ld a, (dcb_open)
+    or a
+    jz error0
+    ld de, dest_dcb
+    call CLOSE
+    xor a
+    ld (dcb_open), a
+error0:
+    LD A, 13
+    CALL DISPLAY_CHAR
+    CALL writestr
+    JP DOSREADY
+error_io_init:
+error_file_exists:
+    ld hl, errmsg_file_exists
+    jr error
+error_io_write:
+    ; a has error code - no need to close because dcb not created
+    or a,80h ; return to caller
+    call ERRDSP
+    ld hl, errmsg_io_write
+    jr error
+error_io_close:
+    ; a has error code - no need to close because dcb not created
+    or a,80h ; return to caller
+    call ERRDSP
+    ld hl, errmsg_io_close
+    jr error
+
+
+doit:
+    ld hl, sector
+    ld de, dest_dcb
+    ld b, 0
+    call INIT
+    jrnz error_io_init ; Z=0 if error
+    ld a, 1
+    ld (dcb_open), a
+    jrnc error_file_exists  ; carry set if new file
+
+    ld a, (xdin_letter)
+    out (PORT_DATA), a
+
+copysec:
+    ld hl, sector
+    ld bc, PORT_DATA & 0FFH    ; Load C with the port, B with 0
+cpy1:
+    in a, (PORT_STATUS)
+    or a
+    jp z, eof   ; Jump if zero <-> no more data
+    ini         ; (port data) -> (HL), HL incremented, b decremented, Z Set if result of b is 0, which means we loaded a sector
+    jrz eosec
+    jr cpy1
+
+eosec:
+    ld hl, sector
+    ld de, dest_dcb
+    call WRITE
+    jrz copysec
+    jr error_io_write
+
+eof:
+    ; write number of byte in last sector to dcb
+    ld a, b
+    neg   ; negate a because b was counting down
+    or a  ; a now has # of bytes in last sec (or 0 if full)
+    jz lsecdone
+
+    ld (dest_dcb+8), a
+    ld de, dest_dcb
+    ld b, a
+    push bc
+    call WRITE
+    pop bc
+    jrnz error_io_write
+    ld a, b
+
+
+lsecdone:
+    ld (dest_dcb+8), a
+    ld de, dest_dcb
+    call CLOSE
+    ; mark that we closed, but preserve flags and a
+    ld hl, dcb_open
+    ld (hl), 0
+    ; Now test close result
+    jrnz error_io_close
+    ld hl, msg_success
+    call writestr
+    JP DOSREADY
+
+
+
+
+; Pointer in HL -> points to a null terminated string
+writestr:
+    LD A, (HL)
+    OR A
+    RET Z
+    CALL DISPLAY_CHAR  ; HL is preserved by this routine (we rely on this)
+    INC HL
+    JR writestr
+
+; return b <- input count, supposedly carry set if break, but dos break handling might mess that up
+readstr:
+    ld b, KBINBUF_MAX_LEN
+    ld hl, kbinbuf
+    call ACCEPT_LINE
+    ret
+
+
+
+
+todo:
+
+    ld hl, msg_todo
+    call writestr
+    jp DOSREADY
+
+dest_dcb:           dc DCB_SIZE, ' '   ; 32 bytes - filled with spaces
+
+dcb_open:           db 0               ; set to non-zero when file is open
+
+msg_version:        defb 'VERSION 0.2.1',13,0
+msg_get_letter:     defb 'WHICH XDIN LETTER? ',0
+msg_get_filename:   defb 'OUTPUT FILE? ',0
+msg_todo:           defb 13,'TODO: READ THE FILE',13,0
+
+
+errmsg_break:          defb 'CANCELED',13,0
+errmsg_bad_letter:     defb 'INVALID XDIN LETTER',13,0
+errmsg_bad_filenm:     defb 'INVALID OUTPUT FILENAME',13,0
+errmsg_io_init:        defb 'INVALID IO INIT ERROR',13,0
+errmsg_io_write:       defb 'INVALID IO WRITE ERROR',13,0
+errmsg_io_close:       defb 'INVALID IO CLOSE ERROR',13,0
+errmsg_file_exists:    defb 'INVALID FILE EXISTS',13,0
+msg_success:           defb 'DONE',13,0
+
+
+
+xdin_letter:        rmem 1
+kbinbuf:            rmem KBINBUF_MAX_LEN
+                    rmem INBUF_EXTRA
+stack:              rmem 256
+stackupr:           rmem 1
+sector:             rmem 256
+
+
+    END start
